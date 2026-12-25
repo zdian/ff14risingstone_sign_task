@@ -51,22 +51,35 @@ def is_login_in(cookie, ua):
 def sign_in(cookie, ua):
     HEADERS["Cookie"] = cookie
     HEADERS["User-Agent"] = ua
-    r = requests.post(
-        f"{settings.input_base_url}/api/home/sign/signIn",
-        params={
-            "tempsuid": str(uuid.uuid4()),
-        },
-        data={"tempsuid": str(uuid.uuid4())},
-        headers=HEADERS,
-        impersonate="chrome124",
-    )
-    try:
-        data = r.json()
-        code = data.get("code", None)
-        if code is None or (code > 10000 and code != 10001):
-            raise RuntimeError(f"登录时出现错误: {data!r}")
-    except JSONDecodeError as e:
-        raise RuntimeError(f"解析响应时出现错误: {e!r}, {r.text}")
+    
+    for attempt in range(3):
+        try:
+            r = requests.post(
+                f"{settings.input_base_url}/api/home/sign/signIn",
+                params={
+                    "tempsuid": str(uuid.uuid4()),
+                },
+                data={"tempsuid": str(uuid.uuid4())},
+                headers=HEADERS,
+                impersonate="chrome124",
+            )
+            data = r.json()
+            break
+        except RequestsError:
+            if attempt == 2:
+                raise
+            time.sleep(attempt + 5)
+        except JSONDecodeError as e:
+             if attempt == 2:
+                raise RuntimeError(
+                    f"解析响应时出现错误: {e!r}, "
+                    f"status={r.status_code}, body={r.text!r}"
+                ) from e
+            time.sleep(attempt + 5)
+        
+    code = data.get("code", None)
+    if code is None or (code > 10000 and code != 10001):
+        raise RuntimeError(f"登录时出现错误: {data!r}")
 
     logging.info(r.text)
 
